@@ -1,0 +1,130 @@
+version: '3.8'
+
+# Docker Compose for local development
+# Matches Railway production environment exactly
+# Run: docker-compose up -d
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: corvo-postgres
+    environment:
+      POSTGRES_DB: corvo_licensing
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - corvo-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: corvo-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - corvo-network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: corvo-backend
+    environment:
+      - NODE_ENV=development
+      - PORT=3000
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/corvo_licensing?schema=public
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=dev-secret-change-in-production-min-32-chars
+      - JWT_ACCESS_EXPIRY=15m
+      - JWT_REFRESH_EXPIRY=7d
+      - NODE_ENV=development
+      - PORT=3000
+      - APP_URL=http://localhost:3001
+      - API_URL=http://localhost:3000
+      - FRONTEND_URL=http://localhost:3001
+      - RESEND_API_KEY=
+      - EMAIL_FROM=Corvo Licensing <licensing@seudominio.com>
+      - KIRVANO_WEBHOOK_SECRET=
+      - KIRVANO_API_KEY=
+      - KIRVANO_PLAN_MAP='{"prod_weekly":"weekly","prod_monthly":"monthly"}'
+      - CAKTO_WEBHOOK_SECRET=
+      - CAKTO_API_KEY=
+      - CAKTO_PLAN_MAP='{"12345":"weekly","12346":"monthly"}'
+      - LICENSE_KEY_PREFIX=CRV
+      - LICENSE_KEY_LENGTH=16
+      - RATE_LIMIT_WINDOW_MS=900000
+      - RATE_LIMIT_MAX_REQUESTS=100
+      - LOG_LEVEL=debug
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+      - /app/dist
+    networks:
+      - corvo-network
+    command: >
+      sh -c "npx prisma migrate deploy && npm run dev"
+
+  panel:
+    build:
+      context: ./panel
+      dockerfile: Dockerfile
+    container_name: corvo-panel
+    environment:
+      - NODE_ENV=development
+      - NEXT_PUBLIC_API_URL=http://localhost:3000/api
+    ports:
+      - "3001:3000"
+    depends_on:
+      - backend
+    volumes:
+      - ./panel:/app
+      - /app/node_modules
+      - /app/.next
+    networks:
+      - corvo-network
+    command: npm run dev
+
+  # Prisma Studio (optional - run when needed)
+  # prisma-studio:
+  #   image: node:20-alpine
+  #   container_name: corvo-prisma-studio
+  #   working_dir: /app/backend
+  #   command: npx prisma studio --hostname 0.0.0.0 --port 5555
+  #   ports:
+  #     - "5555:5555"
+  #   volumes:
+  #     - ./backend:/app/backend
+  #   networks:
+  #     - corvo-network
+  #   profiles:
+  #     - tools
+
+networks:
+  corvo-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:

@@ -1,0 +1,36 @@
+[build]
+builder = "dockerfile"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+healthcheckPath = "/health"
+healthcheckTimeout = 30
+restartPolicyType = "on_failure"
+restartPolicyMaxRetries = 3
+
+[resources]
+cpu = 0.5
+memory = 512
+
+[deploy.probes]
+  [deploy.probes.liveness]
+    path = "/health"
+    initialDelaySeconds = 10
+    periodSeconds = 30
+    timeoutSeconds = 5
+    failureThreshold = 3
+
+  [deploy.probes.readiness]
+    path = "/health"
+    initialDelaySeconds = 5
+    periodSeconds = 10
+    timeoutSeconds = 3
+    failureThreshold = 3
+
+[variables]
+NODE_ENV = "production"
+PORT = "3000"
+# DATABASE_URL = "postgresql://..."  # Set in Railway dashboard
+# REDIS_URL = "redis://..."          # Set in Railway dashboard
+# JWT_SECRET = "..."                  # Set in Railway dashboard
+# RESEND_API_KEY = "..."              # Set in Railway dashboard

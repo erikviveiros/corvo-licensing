@@ -1,0 +1,145 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum LicenseStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+  PENDING
+}
+
+enum PlanInterval {
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+enum WebhookProvider {
+  KIRVANO
+  CAKTO
+  MANUAL
+}
+
+enum WebhookEventType {
+  PURCHASE_APPROVED
+  SUBSCRIPTION_CANCELLED
+  CHARGEBACK
+  REFUND
+  SUBSCRIPTION_RENEWED
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String
+  name          String?
+  role          UserRole  @default(USER)
+  emailVerified DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastLoginAt   DateTime?
+
+  licenses      License[]
+  sessions      Session[]
+  webhookEvents WebhookEvent[]
+
+  @@index([email])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  expiresAt DateTime
+  userAgent String?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([token])
+}
+
+model Plan {
+  id          String       @id @default(cuid())
+  slug        String       @unique
+  name        String
+  description String?
+  priceCents  Int
+  interval    PlanInterval
+  durationDays Int
+  features    Json?
+  isActive    Boolean      @default(true)
+  sortOrder   Int          @default(0)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  licenses    License[]
+  webhookMap  WebhookProductMap[]
+
+  @@index([isActive, sortOrder])
+}
+
+model License {
+  id           String        @id @default(cuid())
+  key          String        @unique
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planId       String
+  plan         Plan          @relation(fields: [planId], references: [id])
+  status       LicenseStatus @default(PENDING)
+  activatedAt  DateTime?
+  expiresAt    DateTime?
+  revokedAt    DateTime?
+  revokedReason String?
+  deviceFingerprint String?
+  lastHeartbeatAt DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([expiresAt])
+}
+
+model WebhookEvent {
+  id            String            @id @default(cuid())
+  provider      WebhookProvider
+  eventType     WebhookEventType
+  externalId    String
+  payload       Json
+  processed     Boolean           @default(false)
+  processedAt   DateTime?
+  errorMessage  String?
+  userId        String?
+  user          User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt     DateTime          @default(now())
+
+  @@unique([provider, externalId])
+  @@index([processed, createdAt])
+  @@index([userId])
+}
+
+model WebhookProductMap {
+  id        String   @id @default(cuid())
+  provider  WebhookProvider
+  productId String
+  planId    String
+  plan      Plan     @relation(fields: [planId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([provider, productId])
+}
